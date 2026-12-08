@@ -31,3 +31,7 @@ go.work.sum
 .DS_Store
 
 info.txt
+
+assets/audio/*
+assets/fonts/*
+assets/images/*
