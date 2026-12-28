@@ -3,6 +3,7 @@ package goasteroids
 import (
 	"cosmo_epic/assets"
 	"math"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/solarlune/resolv"
@@ -13,6 +14,9 @@ const (
 	maxAcceleration   = 8.0
 	ScreenWidth       = 1280
 	ScreenHeight      = 720
+	shootCoolDown     = time.Millisecond * 150
+	burstCoolDown     = time.Millisecond * 500
+	laserSpawnOffset  = 50.0
 )
 
 var curAcceleration float64
@@ -24,6 +28,8 @@ type Player struct {
 	position       Vector
 	playerVelocity float64
 	playerObj      *resolv.Circle
+	shootCoolDown  *Timer
+	burstCoolDown  *Timer
 }
 
 func NewPlayer(game *GameScene) *Player {
@@ -43,10 +49,12 @@ func NewPlayer(game *GameScene) *Player {
 	playerObj := resolv.NewCircle(pos.X, pos.Y, float64(sprite.Bounds().Dx()/2))
 
 	p := &Player{
-		sprite:    sprite,
-		game:      game,
-		position:  pos,
-		playerObj: playerObj,
+		sprite:        sprite,
+		game:          game,
+		position:      pos,
+		playerObj:     playerObj,
+		shootCoolDown: NewTimer(shootCoolDown),
+		burstCoolDown: NewTimer(burstCoolDown),
 	}
 
 	p.playerObj.SetPosition(pos.X, pos.Y)
