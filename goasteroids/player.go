@@ -10,16 +10,19 @@ import (
 )
 
 const (
-	rotationPerSecond = math.Pi
-	maxAcceleration   = 8.0
-	ScreenWidth       = 1280
-	ScreenHeight      = 720
-	shootCoolDown     = time.Millisecond * 150
-	burstCoolDown     = time.Millisecond * 500
-	laserSpawnOffset  = 50.0
+	rotationPerSecond    = math.Pi
+	maxAcceleration      = 8.0
+	ScreenWidth          = 1280
+	ScreenHeight         = 720
+	shootCoolDown        = time.Millisecond * 150
+	burstCoolDown        = time.Millisecond * 500
+	laserSpawnOffset     = 50.0
+	maxShortsPerBurst    = 3
+	dyingAnimationAmount = 50 * time.Millisecond
 )
 
 var curAcceleration float64
+var shotsFired = 0
 
 type Player struct {
 	game           *GameScene
@@ -30,6 +33,12 @@ type Player struct {
 	playerObj      *resolv.Circle
 	shootCoolDown  *Timer
 	burstCoolDown  *Timer
+	isShielded     bool
+	isDying        bool
+	isDead         bool
+	dyingTimer     *Timer
+	dyingCounter   int
+	livesRemainng  int
 }
 
 func NewPlayer(game *GameScene) *Player {
@@ -55,6 +64,12 @@ func NewPlayer(game *GameScene) *Player {
 		playerObj:     playerObj,
 		shootCoolDown: NewTimer(shootCoolDown),
 		burstCoolDown: NewTimer(burstCoolDown),
+		isShielded:    false,
+		isDying:       false,
+		isDead:        false,
+		dyingTimer:    NewTimer(dyingAnimationAmount),
+		dyingCounter:  0,
+		livesRemainng: 1,
 	}
 
 	p.playerObj.SetPosition(pos.X, pos.Y)
@@ -82,6 +97,8 @@ func (p *Player) Draw(screen *ebiten.Image) {
 func (p *Player) Update() {
 	speed := rotationPerSecond / float64(ebiten.TPS())
 
+	p.isPlayerDead()
+
 	if ebiten.IsKeyPressed(ebiten.KeyLeft) {
 		p.rotation -= speed
 	}
@@ -93,6 +110,15 @@ func (p *Player) Update() {
 	p.accelerate()
 
 	p.playerObj.SetPosition(p.position.X, p.position.Y)
+	p.burstCoolDown.Update()
+	p.shootCoolDown.Update()
+	p.fireLasers()
+}
+
+func (p *Player) isPlayerDead() {
+	if p.isDead {
+		p.game.playerIsDead = true
+	}
 }
 
 func (p *Player) accelerate() {
@@ -135,5 +161,32 @@ func (p *Player) keepOnScreen() {
 	if p.position.Y < 0 {
 		p.position.Y = ScreenHeight
 		p.playerObj.SetPosition(p.position.X, ScreenHeight)
+	}
+}
+
+func (p *Player) fireLasers() {
+	if p.burstCoolDown.IsReady() {
+		if p.shootCoolDown.IsReady() && ebiten.IsKeyPressed(ebiten.KeySpace) {
+			p.shootCoolDown.Reset()
+			shotsFired++
+			if shotsFired <= maxShortsPerBurst {
+				bounds := p.sprite.Bounds()
+				halfW := float64(bounds.Dx()) / 2
+				halfH := float64(bounds.Dy()) / 2
+
+				spawnPos := Vector{
+					p.position.X + halfW + math.Sin(p.rotation)*laserSpawnOffset,
+					p.position.Y + halfH + math.Cos(p.rotation)*-laserSpawnOffset,
+				}
+
+				p.game.laserCount++
+				laser := NewLaser(spawnPos, p.rotation, p.game.laserCount, p.game)
+				p.game.lasers[p.game.laserCount] = laser
+				p.game.space.Add(laser.laserObj)
+			} else {
+				p.burstCoolDown.Reset()
+				shotsFired = 0
+			}
+		}
 	}
 }
