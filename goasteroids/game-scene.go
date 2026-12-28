@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/audio"
 	"github.com/solarlune/resolv"
 )
 
@@ -34,6 +35,9 @@ type GameScene struct {
 	explosionFrames      []*ebiten.Image
 	cleanUpTimer         *Timer
 	playerIsDead         bool
+	audioContext         *audio.Context
+	thrustPlayer         *audio.Player
+	exhaust              *Exhaust
 }
 
 func NewGameScene() *GameScene {
@@ -57,11 +61,18 @@ func NewGameScene() *GameScene {
 
 	g.explosionFrames = assets.Explosion
 
+	// load audio
+	g.audioContext = audio.NewContext(48000)
+	thrustPlayer, _ := g.audioContext.NewPlayer(assets.ThrustSound)
+	g.thrustPlayer = thrustPlayer
+
 	return g
 }
 
 func (g *GameScene) Update(state *State) error {
 	g.player.Update()
+
+	g.updateExhaust()
 
 	g.isPlayerDying()
 	g.isPlayerDead(state)
@@ -90,6 +101,10 @@ func (g *GameScene) Update(state *State) error {
 func (g *GameScene) Draw(screen *ebiten.Image) {
 	g.player.Draw(screen)
 
+	if g.exhaust != nil {
+		g.exhaust.Draw(screen)
+	}
+
 	// Draw meteors
 	for _, m := range g.meteors {
 		m.Draw(screen)
@@ -102,6 +117,12 @@ func (g *GameScene) Draw(screen *ebiten.Image) {
 
 func (g *GameScene) Layout(outsideWidth, outsideHeight int) (ScreenWidth, ScreenHeight int) {
 	return outsideWidth, outsideHeight
+}
+
+func (g *GameScene) updateExhaust() {
+	if g.exhaust != nil {
+		g.exhaust.Update()
+	}
 }
 
 func (g *GameScene) isMeteorHitByPlayerLaser() {
@@ -169,7 +190,8 @@ func (g *GameScene) isPlayerDead(state *State) {
 	if g.player.isDead {
 		g.player.livesRemainng--
 		if g.player.livesRemainng == 0 {
-			state.SceneManager.GoToScene(NewGameScene())
+			g.Reset()
+			state.SceneManager.GoToScene(g)
 		}
 	}
 }
@@ -206,4 +228,20 @@ func (g *GameScene) cleanUpMeteorsAndAliens() {
 		}
 		g.cleanUpTimer.Reset()
 	}
+}
+
+func (g *GameScene) Reset() {
+	g.player = NewPlayer(g)
+	g.meteors = make(map[int]*Meteor)
+	g.meteorCount = 0
+	g.lasers = make(map[int]*Laser)
+	g.laserCount = 0
+	g.score = 0
+	g.meteorSpawnTimer.Reset()
+	g.baseVelocity = baseMeteorVelocity
+	g.velocityTimer.Reset()
+	g.playerIsDead = false
+	g.exhaust = nil
+	g.space.RemoveAll()
+	g.space.Add(g.player.playerObj)
 }

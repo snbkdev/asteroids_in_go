@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/solarlune/resolv"
 )
 
@@ -17,7 +18,7 @@ const (
 	shootCoolDown        = time.Millisecond * 150
 	burstCoolDown        = time.Millisecond * 500
 	laserSpawnOffset     = 50.0
-	maxShortsPerBurst    = 3
+	maxShotsPerBurst     = 3
 	dyingAnimationAmount = 50 * time.Millisecond
 )
 
@@ -108,6 +109,8 @@ func (p *Player) Update() {
 	}
 
 	p.accelerate()
+	p.isDoneAccelerating()
+	p.updateExhaustSprite()
 
 	p.playerObj.SetPosition(p.position.X, p.position.Y)
 	p.burstCoolDown.Update()
@@ -139,9 +142,41 @@ func (p *Player) accelerate() {
 		dx := math.Sin(p.rotation) * curAcceleration
 		dy := math.Cos(p.rotation) * -curAcceleration
 
+		// show exhaust
+		bounds := p.sprite.Bounds()
+		halfW := float64(bounds.Dx()) / 2
+		halfH := float64(bounds.Dy()) / 2
+
+		// where to spawn exhaust ?
+		spawnPos := Vector{
+			p.position.X + halfW + math.Sin(p.rotation)*exhaustSpawnOffset,
+			p.position.Y + halfH + math.Cos(p.rotation)*-exhaustSpawnOffset,
+		}
+
+		p.game.exhaust = NewExhaust(spawnPos, p.rotation+180.0*math.Pi/180.0)
+
 		// Move the player on the screen
 		p.position.X += dx
 		p.position.Y += dy
+
+		if !p.game.thrustPlayer.IsPlaying() {
+			_ = p.game.thrustPlayer.Rewind()
+			p.game.thrustPlayer.Play()
+		}
+	}
+}
+
+func (p *Player) isDoneAccelerating() {
+	if inpututil.IsKeyJustReleased(ebiten.KeyUp) {
+		if p.game.thrustPlayer.IsPlaying() {
+			p.game.thrustPlayer.Pause()
+		}
+	}
+}
+
+func (p *Player) updateExhaustSprite() {
+	if !ebiten.IsKeyPressed(ebiten.KeyUp) && p.game.exhaust != nil {
+		p.game.exhaust = nil
 	}
 }
 
@@ -169,7 +204,7 @@ func (p *Player) fireLasers() {
 		if p.shootCoolDown.IsReady() && ebiten.IsKeyPressed(ebiten.KeySpace) {
 			p.shootCoolDown.Reset()
 			shotsFired++
-			if shotsFired <= maxShortsPerBurst {
+			if shotsFired <= maxShotsPerBurst {
 				bounds := p.sprite.Bounds()
 				halfW := float64(bounds.Dx()) / 2
 				halfH := float64(bounds.Dy()) / 2
