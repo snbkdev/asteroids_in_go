@@ -4,6 +4,7 @@ import (
 	"cosmo_epic/assets"
 	"fmt"
 	"image/color"
+	"log"
 	"math/rand"
 	"time"
 
@@ -132,6 +133,8 @@ func (g *GameScene) Update(state *State) error {
 
 	g.cleanUpMeteorsAndAliens()
 	g.beatSound()
+
+	g.isLevelComplete(state)
 
 	return nil
 }
@@ -317,6 +320,14 @@ func (g *GameScene) isPlayerDead(state *State) {
 	if g.player.isDead {
 		g.player.livesRemainng--
 		if g.player.livesRemainng == 0 {
+			// new high score
+			if g.score > originalHighScore {
+				err := updateHighScore(g.score)
+				if err != nil {
+					log.Println(err)
+				}
+			}
+
 			state.SceneManager.GoToScene(&GameOverScene{
 				game:        g,
 				meteors:     make(map[int]*Meteor),
@@ -391,4 +402,28 @@ func (g *GameScene) Reset() {
 	g.space.RemoveAll()
 	g.space.Add(g.player.playerObj)
 	g.stars = GenerateStars(numberOfStars)
+}
+
+func (g *GameScene) isLevelComplete(state *State) {
+	if g.meteorCount >= g.meteorsForLevel && len(g.meteors) == 0 {
+		g.baseVelocity = baseMeteorVelocity
+		g.currentLevel++
+
+		if g.currentLevel%5 == 0 {
+			if g.player.livesRemainng < 6 {
+				g.player.livesRemainng++
+				x := float64(20 + len(g.player.lifeIndicators)*50.0)
+				y := 20.0
+				g.player.lifeIndicators = append(g.player.lifeIndicators, NewLifeIndicator(Vector{X: x, Y: y}))
+			}
+		}
+
+		g.beatWaitTime = baseBeatWaitTime
+
+		state.SceneManager.GoToScene(&LevelStartsScene{
+			game:           g,
+			nextLevelTimer: NewTimer(time.Second * 2),
+			stars:          GenerateStars(numberOfStars),
+		})
+	}
 }
