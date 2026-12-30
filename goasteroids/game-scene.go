@@ -55,6 +55,8 @@ type GameScene struct {
 	playBeatOne          bool
 	stars                []*Star
 	currentLevel         int
+	shield               *Shield
+	shieldsUpPlayer      *audio.Player
 }
 
 func NewGameScene() *GameScene {
@@ -104,6 +106,9 @@ func NewGameScene() *GameScene {
 	g.beatOnePlayer = beatOnePlayer
 	g.beatTwoPlayer = beatTwoPlayer
 
+	shieldsUpPlayer, _ := g.audioContext.NewPlayer(assets.ShieldSound)
+	g.shieldsUpPlayer = shieldsUpPlayer
+
 	return g
 }
 
@@ -111,6 +116,8 @@ func (g *GameScene) Update(state *State) error {
 	g.player.Update()
 
 	g.updateExhaust()
+
+	g.updateShield()
 
 	g.isPlayerDying()
 	g.isPlayerDead(state)
@@ -151,6 +158,11 @@ func (g *GameScene) Draw(screen *ebiten.Image) {
 		g.exhaust.Draw(screen)
 	}
 
+	// draw shield
+	if g.shield != nil {
+		g.shield.Draw(screen)
+	}
+
 	// Draw meteors
 	for _, m := range g.meteors {
 		m.Draw(screen)
@@ -163,6 +175,13 @@ func (g *GameScene) Draw(screen *ebiten.Image) {
 	// draw life indicators
 	if len(g.player.lifeIndicators) > 0 {
 		for _, x := range g.player.lifeIndicators {
+			x.Draw(screen)
+		}
+	}
+
+	// draw shield indicators
+	if len(g.player.shieldIndicators) > 0 {
+		for _, x := range g.player.shieldIndicators {
 			x.Draw(screen)
 		}
 	}
@@ -339,11 +358,17 @@ func (g *GameScene) isPlayerDead(state *State) {
 			livesRemaining := g.player.livesRemainng
 			lifeSlice := g.player.lifeIndicators[:len(g.player.lifeIndicators)-1]
 			stars := g.stars
+			shieldsRemaining := g.player.shieldsRemaining
+			shieldIndicatorSlice := g.player.shieldIndicators
+
 			g.Reset()
+
 			g.player.livesRemainng = livesRemaining
 			g.score = score
 			g.player.lifeIndicators = lifeSlice
 			g.stars = stars
+			g.player.shieldsRemaining = shieldsRemaining
+			g.player.shieldIndicators = shieldIndicatorSlice
 		}
 	}
 }
@@ -402,6 +427,8 @@ func (g *GameScene) Reset() {
 	g.space.RemoveAll()
 	g.space.Add(g.player.playerObj)
 	g.stars = GenerateStars(numberOfStars)
+	g.player.shieldsRemaining = numberOfShields
+	g.player.isShielded = false
 }
 
 func (g *GameScene) isLevelComplete(state *State) {
@@ -425,5 +452,11 @@ func (g *GameScene) isLevelComplete(state *State) {
 			nextLevelTimer: NewTimer(time.Second * 2),
 			stars:          GenerateStars(numberOfStars),
 		})
+	}
+}
+
+func (g *GameScene) updateShield() {
+	if g.shield != nil {
+		g.shield.Update()
 	}
 }
