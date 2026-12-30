@@ -186,6 +186,11 @@ func (g *GameScene) Draw(screen *ebiten.Image) {
 		}
 	}
 
+	// draw hyperspace indicator
+	if g.player.hyperSpaceTimer == nil || g.player.hyperSpaceTimer.IsReady() {
+		g.player.hyperSpaceIndicator.Draw(screen)
+	}
+
 	// update and draw score
 	textToDraw := fmt.Sprintf("%06d", g.score)
 	op := &text.DrawOptions{
@@ -394,9 +399,26 @@ func (g *GameScene) isPlayerCollidingWithMeteor() {
 				break
 			} else {
 				// bounce the meteor
+				g.bounceMeteor(m)
 			}
 		}
 	}
+}
+
+func (g *GameScene) bounceMeteor(m *Meteor) {
+	direction := Vector{
+		X: (ScreenWidth/2 - m.position.X) * -1,
+		Y: (ScreenHeight/2 - m.position.Y) * -1,
+	}
+	normalizedDirection := direction.Normalize()
+	velocity := g.baseVelocity
+
+	movement := Vector{
+		X: normalizedDirection.X * velocity,
+		Y: normalizedDirection.Y * velocity,
+	}
+
+	m.movement = movement
 }
 
 func (g *GameScene) cleanUpMeteorsAndAliens() {
