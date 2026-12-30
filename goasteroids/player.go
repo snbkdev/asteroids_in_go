@@ -25,6 +25,7 @@ const (
 	numberOfShields      = 3
 	shieldDuration       = time.Second * 6
 	hyperSpaceCoolDown   = time.Second * 10
+	driftTime            = time.Second * 30
 )
 
 var curAcceleration float64
@@ -51,6 +52,8 @@ type Player struct {
 	shieldIndicators    []*ShieldIndicator
 	hyperSpaceIndicator *HyperspaceIndicator
 	hyperSpaceTimer     *Timer
+	driftTimer          *Timer
+	driftAngle          float64
 }
 
 func NewPlayer(game *GameScene) *Player {
@@ -103,6 +106,7 @@ func NewPlayer(game *GameScene) *Player {
 		shieldIndicators:    shieldIndicators,
 		hyperSpaceIndicator: NewHyperspaceIndicator(Vector{X: 37.0, Y: 95.0}),
 		hyperSpaceTimer:     nil,
+		driftTimer:          nil,
 	}
 
 	p.playerObj.SetPosition(pos.X, pos.Y)
@@ -141,12 +145,13 @@ func (p *Player) Update() {
 	}
 
 	p.accelerate()
-
 	p.useShield()
-
 	p.isDoneAccelerating()
 	p.reverse()
 	p.isDoneReversing()
+	p.isPlayerDrifting()
+	p.isDriftFinished()
+
 	p.updateExhaustSprite()
 
 	p.playerObj.SetPosition(p.position.X, p.position.Y)
@@ -191,6 +196,8 @@ func (p *Player) isPlayerDead() {
 
 func (p *Player) accelerate() {
 	if ebiten.IsKeyPressed(ebiten.KeyUp) {
+		p.driftTimer = nil
+
 		p.keepOnScreen()
 
 		if curAcceleration < maxAcceleration {
@@ -236,11 +243,51 @@ func (p *Player) isDoneAccelerating() {
 		if p.game.thrustPlayer.IsPlaying() {
 			p.game.thrustPlayer.Pause()
 		}
+
+		// figure out velocity
+		if p.playerVelocity < curAcceleration*10 {
+			// subtract a bit from speed
+			p.playerVelocity = curAcceleration*10 - 5.0
+		}
+
+		if p.playerVelocity < 0 {
+			p.playerVelocity = 0
+		}
+
+		curAcceleration = 0
+
+		// create a drift timer
+		p.driftTimer = NewTimer(driftTime)
+
+		// save angle of rotation
+		p.driftAngle = p.rotation
+	}
+}
+
+func (p *Player) isPlayerDrifting() {
+	if p.driftTimer != nil {
+		p.keepOnScreen()
+
+		p.driftTimer.Update()
+
+		decelerationSpeed := p.playerVelocity / float64(ebiten.TPS()) * 4
+
+		p.position.X += math.Sin(p.driftAngle) * decelerationSpeed
+		p.position.Y += math.Cos(p.driftAngle) * -decelerationSpeed
+		p.playerObj.SetPosition(p.position.X, p.position.Y)
+	}
+}
+
+func (p *Player) isDriftFinished() {
+	if p.driftTimer != nil && p.driftTimer.IsReady() {
+		p.driftTimer = nil
+		p.playerVelocity = 0
 	}
 }
 
 func (p *Player) reverse() {
 	if ebiten.IsKeyPressed(ebiten.KeyDown) {
+		p.driftTimer = nil
 		p.keepOnScreen()
 
 		dx := math.Sin(p.rotation) * -3
