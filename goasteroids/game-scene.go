@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"log"
+	"math"
 	"math/rand"
 	"time"
 
@@ -22,6 +23,9 @@ const (
 	cleanUpExplosionTime = 200 * time.Millisecond
 	baseBeatWaitTime     = 1600
 	numberOfStars        = 1000
+	alienAttackTime      = 3 * time.Second
+	alienSpawnTime       = 12 * time.Second
+	baseAlienVelocity    = 0.5
 )
 
 type GameScene struct {
@@ -57,6 +61,14 @@ type GameScene struct {
 	currentLevel         int
 	shield               *Shield
 	shieldsUpPlayer      *audio.Player
+	alienAttackTimer     *Timer
+	alienCount           int
+	alienLaserCount      int
+	alienLaserPlayer     *audio.Player
+	alienLasers          map[int]*AlienLaser
+	alienSoundPlayer     *audio.Player
+	alienSpawnTimer      *Timer
+	aliens               map[int]*Alien
 }
 
 func NewGameScene() *GameScene {
@@ -76,6 +88,12 @@ func NewGameScene() *GameScene {
 		beatTimer:            NewTimer(2 * time.Second),
 		beatWaitTime:         baseBeatWaitTime,
 		currentLevel:         1,
+		aliens:               make(map[int]*Alien),
+		alienCount:           0,
+		alienLasers:          make(map[int]*AlienLaser),
+		alienLaserCount:      0,
+		alienSpawnTimer:      NewTimer(alienSpawnTime),
+		alienAttackTimer:     NewTimer(alienAttackTime),
 	}
 
 	g.player = NewPlayer(g)
@@ -109,6 +127,13 @@ func NewGameScene() *GameScene {
 	shieldsUpPlayer, _ := g.audioContext.NewPlayer(assets.ShieldSound)
 	g.shieldsUpPlayer = shieldsUpPlayer
 
+	alienLaserPlayer, _ := g.audioContext.NewPlayer(assets.AlienLaserSound)
+	g.alienLaserPlayer = alienLaserPlayer
+
+	alienSoundPlayer, _ := g.audioContext.NewPlayer(assets.AlienSound)
+	alienSoundPlayer.SetVolume(0.5) // громкость звука
+	g.alienSoundPlayer = alienSoundPlayer
+
 	return g
 }
 
@@ -124,6 +149,18 @@ func (g *GameScene) Update(state *State) error {
 
 	g.spawnMeteors()
 
+	g.spawnAliens()
+
+	for _, a := range g.aliens {
+		a.Update()
+	}
+
+	g.letAliensAttack()
+
+	for _, al := range g.alienLasers {
+		al.Update()
+	}
+
 	for _, m := range g.meteors {
 		m.Update()
 	}
@@ -138,10 +175,22 @@ func (g *GameScene) Update(state *State) error {
 
 	g.isMeteorHitByPlayerLaser()
 
+	// check for player collission with alien
+	g.isPlayerCollidingWithAlien()
+
+	// checck for alien laser collision with player
+	g.isPlayerHitByAlienLaser()
+
+	// check for player laser collision with alien
+	g.isAlienHitByPlayerLaser()
+
 	g.cleanUpMeteorsAndAliens()
 	g.beatSound()
 
 	g.isLevelComplete(state)
+	g.removeOffscreenAliens()
+
+	g.removeOffscreenLasers()
 
 	return nil
 }
@@ -189,6 +238,16 @@ func (g *GameScene) Draw(screen *ebiten.Image) {
 	// draw hyperspace indicator
 	if g.player.hyperSpaceTimer == nil || g.player.hyperSpaceTimer.IsReady() {
 		g.player.hyperSpaceIndicator.Draw(screen)
+	}
+
+	// draw aliens
+	for _, a := range g.aliens {
+		a.Draw(screen)
+	}
+
+	// draw alien lasers
+	for _, al := range g.alienLasers {
+		al.Draw(screen)
 	}
 
 	// update and draw score
@@ -430,6 +489,13 @@ func (g *GameScene) cleanUpMeteorsAndAliens() {
 				g.space.Remove(m.meteorObj)
 			}
 		}
+
+		for i, a := range g.aliens {
+			if a.sprite == g.explosionSprite {
+				delete(g.aliens, i)
+				g.space.Remove(a.alienObj)
+			}
+		}
 		g.cleanUpTimer.Reset()
 	}
 }
@@ -451,6 +517,10 @@ func (g *GameScene) Reset() {
 	g.stars = GenerateStars(numberOfStars)
 	g.player.shieldsRemaining = numberOfShields
 	g.player.isShielded = false
+	g.aliens = make(map[int]*Alien)
+	g.alienCount = 0
+	g.alienLasers = make(map[int]*AlienLaser)
+	g.alienLaserCount = 0
 }
 
 func (g *GameScene) isLevelComplete(state *State) {
@@ -480,5 +550,145 @@ func (g *GameScene) isLevelComplete(state *State) {
 func (g *GameScene) updateShield() {
 	if g.shield != nil {
 		g.shield.Update()
+	}
+}
+
+func (g *GameScene) spawnAliens() {
+	g.alienSpawnTimer.Update()
+	if len(g.aliens) == 0 {
+		if g.alienSpawnTimer.IsReady() {
+			g.alienSpawnTimer.Reset()
+			rnd := rand.Intn(100-1) + 1
+			if rnd > 50 {
+				a := NewAlien(baseAlienVelocity, g)
+				g.space.Add(a.alienObj)
+				g.alienCount++
+				g.aliens[g.alienCount] = a
+			}
+		}
+	}
+}
+
+func (g *GameScene) removeOffscreenAliens() {
+	for i, a := range g.aliens {
+		if a.position.X > ScreenWidth+200 || a.position.Y > ScreenHeight+200 || a.position.X < -200 || a.position.Y < -200 {
+			g.space.Remove(a.alienObj)
+			delete(g.aliens, i)
+		}
+	}
+}
+
+func (g *GameScene) removeOffscreenLasers() {
+	for i, l := range g.lasers {
+		if l.position.X > ScreenWidth+200 || l.position.Y > ScreenHeight+200 || l.position.X < -200 || l.position.Y < -200 {
+			g.space.Remove(l.laserObj)
+			delete(g.lasers, i)
+		}
+	}
+
+	for i, l := range g.alienLasers {
+		if l.position.X > ScreenWidth+200 || l.position.Y > ScreenHeight+200 || l.position.X < -200 || l.position.Y < -200 {
+			g.space.Remove(l.laserObj)
+			delete(g.alienLasers, i)
+		}
+	}
+}
+
+func (g *GameScene) letAliensAttack() {
+	if len(g.aliens) > 0 {
+		if !g.alienSoundPlayer.IsPlaying() {
+			_ = g.alienSoundPlayer.Rewind()
+			g.alienSoundPlayer.Play()
+		}
+
+		// update the alien attack timer
+		g.alienAttackTimer.Update()
+
+		// is the timer reached ? if so, reset the timer and attack
+		if g.alienAttackTimer.IsReady() {
+			g.alienAttackTimer.Reset()
+
+			for _, a := range g.aliens {
+				bounds := a.sprite.Bounds()
+				halfW := float64(bounds.Dx()) / 2
+				halfH := float64(bounds.Dy()) / 2
+
+				var degreesRadian float64
+
+				// is the alien intelligent?
+				if !a.isIntelligent {
+					// fire in a random direction
+					degreesRadian = rand.Float64() * (math.Pi * 2)
+				} else {
+					// fire with some accuracy
+					degreesRadian = math.Atan2(g.player.position.Y-a.position.Y, g.player.position.X-a.position.X)
+					degreesRadian = degreesRadian - math.Pi*-0.5
+				}
+
+				r := degreesRadian
+
+				offSetX := float64(a.sprite.Bounds().Dx() - int(halfW))
+				offSetY := float64(a.sprite.Bounds().Dy() - int(halfH))
+
+				spawnPos := Vector{
+					X: a.position.X + halfW + math.Sin(r) - offSetX,
+					Y: a.position.Y + halfH + math.Cos(r) - offSetY,
+				}
+
+				laser := NewAlienLaser(spawnPos, r)
+				g.alienLaserCount++
+				g.alienLasers[g.alienLaserCount] = laser
+				if !g.alienLaserPlayer.IsPlaying() {
+					_ = g.alienLaserPlayer.Rewind()
+					g.alienLaserPlayer.Play()
+				}
+			}
+		}
+	}
+}
+
+func (g *GameScene) isPlayerCollidingWithAlien() {
+	for _, a := range g.aliens {
+		if a.alienObj.IsIntersecting(g.player.playerObj) {
+			if !a.game.player.isShielded {
+				if !a.game.explosionPlayer.IsPlaying() {
+					_ = a.game.explosionPlayer.Rewind()
+					a.game.explosionPlayer.Play()
+				}
+				a.game.player.isDying = true
+			}
+		}
+	}
+}
+
+func (g *GameScene) isPlayerHitByAlienLaser() {
+	for _, al := range g.alienLasers {
+		if al.laserObj.IsIntersecting(g.player.playerObj) {
+			if !g.player.isShielded {
+				if !g.explosionPlayer.IsPlaying() {
+					_ = g.explosionPlayer.Rewind()
+					g.explosionPlayer.Play()
+				}
+				g.player.isDying = true
+			}
+		}
+	}
+}
+
+func (g *GameScene) isAlienHitByPlayerLaser() {
+	for _, a := range g.aliens {
+		for _, l := range g.lasers {
+			if a.alienObj.IsIntersecting(l.laserObj) {
+				laserData := l.laserObj.Data().(*ObjectData)
+				delete(g.alienLasers, laserData.index)
+				g.space.Remove(l.laserObj)
+				a.sprite = g.explosionSprite
+				g.score = g.score + 50
+				if !g.explosionPlayer.IsPlaying() {
+					_ = g.explosionPlayer.Rewind()
+					g.explosionPlayer.Play()
+				}
+			}
+		}
 	}
 }
