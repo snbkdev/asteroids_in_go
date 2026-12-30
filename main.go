@@ -10,6 +10,12 @@ func main() {
 	ebiten.SetWindowTitle("Go Asteroids")
 	ebiten.SetWindowSize(goasteroids.ScreenWidth, goasteroids.ScreenHeight)
 
+	// Hide cursor
+	ebiten.SetCursorMode(ebiten.CursorModeHidden)
+
+	// set to full screen
+	ebiten.SetFullscreen(true)
+
 	err := ebiten.RunGame(&goasteroids.Game{})
 	if err != nil {
 		panic(err)
